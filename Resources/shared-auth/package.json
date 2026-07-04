@@ -1,0 +1,10 @@
+{
+  "name": "pms-shared-auth",
+  "version": "1.0.0",
+  "description": "Shared JWT authentication middleware for all PMS grid backends",
+  "main": "middleware/auth.js",
+  "type": "commonjs",
+  "dependencies": {
+    "jsonwebtoken": "^9.0.2"
+  }
+}

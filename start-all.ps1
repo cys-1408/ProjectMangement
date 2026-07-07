@@ -20,9 +20,9 @@ Function Start-Project {
 Start-Project "Auth Backend" "npm run dev" "$rootDir\Resources\auth-backend"
 Start-Project "Portal Frontend" "npm run dev" "$rootDir\portal"
 
-# Resources Grid Projects
+# Resources Grid Projects (all running on Vite dev server now)
 Start-Project "ProjectGrid Backend" "npm run dev" "$rootDir\Resources\projectGrid\backend"
-Start-Project "ProjectGrid Frontend" "npm start" "$rootDir\Resources\projectGrid\frontend"
+Start-Project "ProjectGrid Frontend" "npm run dev" "$rootDir\Resources\projectGrid\frontend"
 
 Start-Project "TechStack Backend" "node server.js" "$rootDir\Resources\technicalStack\backend"
 Start-Project "TechStack Frontend" "npm run dev" "$rootDir\Resources\technicalStack\frontend"
@@ -30,8 +30,8 @@ Start-Project "TechStack Frontend" "npm run dev" "$rootDir\Resources\technicalSt
 Start-Project "Queries Backend" "npm run dev" "$rootDir\Resources\QueriesResponsesGrid\backend"
 Start-Project "Queries Frontend" "npm run dev" "$rootDir\Resources\QueriesResponsesGrid\frontend"
 
-Start-Project "ResourceGrid Backend" "npm start" "$rootDir\Resources\resourceGrid\backend"
-Start-Project "ResourceGrid Frontend" "set PORT=3001 && npm start" "$rootDir\Resources\resourceGrid\frontend"
+Start-Project "ResourceGrid Backend" "npm run dev" "$rootDir\Resources\resourceGrid\backend"
+Start-Project "ResourceGrid Frontend" "npm run dev" "$rootDir\Resources\resourceGrid\frontend"
 
 # Open portal as main entry point
 Start-Sleep -Seconds 3

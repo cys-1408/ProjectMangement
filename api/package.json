@@ -1,0 +1,25 @@
+{
+  "name": "project-management-apis",
+  "version": "1.0.0",
+  "description": "Standalone API package for all Project Management System grids and modules",
+  "scripts": {
+    "start:auth": "node grids/auth/server.js",
+    "start:assumptions": "node grids/assumptions/server.js",
+    "start:dependencies": "node grids/dependencies/server.js",
+    "start:features": "node grids/features/server.js",
+    "start:milestones": "node grids/milestones/server.js",
+    "start:outofscope": "node grids/out-of-scope/server.js",
+    "start:schedule": "node grids/project-schedule/server.js",
+    "start:streams": "node grids/streams/server.js",
+    "start:queries": "node grids/queries-responses/server.js",
+    "start:resources": "node grids/resources/server.js",
+    "start:projects": "node grids/projects/server.js",
+    "start:technical": "node grids/technical-stack/server.js",
+    "start:questionnaire": "node grids/questionnaire/server.js",
+    "start:all": "node start-all.js",
+    "install:all": "cd grids/auth && npm install && cd ../assumptions && npm install && cd ../dependencies && npm install && cd ../features && npm install && cd ../milestones && npm install && cd ../out-of-scope && npm install && cd ../project-schedule && npm install && cd ../streams && npm install && cd ../queries-responses && npm install && cd ../resources && npm install && cd ../projects && npm install && cd ../technical-stack && npm install && cd ../questionnaire && npm install && cd ../../"
+  },
+  "dependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

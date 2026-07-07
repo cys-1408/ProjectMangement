@@ -1,23 +1,21 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
-import axios from "axios";
-import {
-  getAllResources,
-  createResource,
-  insertResource,
-  updateCell,
-  deleteResource,
-} from "../services/api";
-import { exportResources } from "../services/exportService";
-import "./ResourceGrid.css";
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Box, TextField, Typography, Button, IconButton, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Snackbar, Alert, Menu, MenuItem, Divider, Tooltip, CircularProgress, Checkbox } from '@mui/material';
+import { Add as AddIcon, Delete as DeleteIcon, FileUpload as FileUploadIcon, Undo as UndoIcon, Redo as RedoIcon, ContentCopy as CopyIcon } from '@mui/icons-material';
+import axios from 'axios';
+import { getAllResources, createResource, insertResource, updateCell, deleteResource } from '../services/api';
+import { exportResources } from '../services/exportService';
+import { useHistory } from '../../../../shared-config/hooks/useHistory';
+import { useDragDrop } from '../../../../shared-config/hooks/useDragDrop';
+import { useBulkSelect } from '../../../../shared-config/hooks/useBulkSelect';
+import { useImport } from '../../../../shared-config/hooks/useImport';
 
 const COLS = Array.from({ length: 12 }, (_, i) => String(i + 1));
-const FEATURES_API = "http://localhost:5006/api/features";
+const FEATURES_API = 'http://localhost:5006/api/features';
 
 function getTotalHours(row) {
   let total = 0;
   for (let c = 1; c <= 12; c++) {
-    const col = String(c);
-    const val = row.columns?.[col];
+    const val = row.columns?.[String(c)];
     const num = parseFloat(val);
     if (!isNaN(num)) total += num;
   }
@@ -34,206 +32,230 @@ export default function ResourceGrid({ projectName, version }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState({});
   const [error, setError] = useState(null);
-  const [contextMenu, setContextMenu] = useState(null);
-  const [exportMenu, setExportMenu] = useState(false);
-  const [toast, setToast] = useState(null);
-  const [hoursValue, setHoursValue] = useState("");
+  const [contextAnchor, setContextAnchor] = useState(null);
+  const [contextIndex, setContextIndex] = useState(null);
+  const [toast, setToast] = useState({ open: false, msg: '', severity: 'success' });
+  const [hoursValue, setHoursValue] = useState('');
   const [exporting, setExporting] = useState(false);
-  const menuRef = useRef(null);
-  const exportMenuRef = useRef(null);
+
+  const showToast = (msg, severity = 'success') => setToast({ open: true, msg, severity });
+
+  const { pushEdit, undo, redo, canUndo, canRedo, undoCount } = useHistory(rows, setRows);
+  const { getDragHandlers } = useDragDrop(rows, (newRows) => { setRows(newRows); showToast('Row reordered'); });
+
+  const handleBulkDelete = async (ids) => {
+    try { for (const id of ids) await deleteResource(id); setRows(prev => prev.filter(r => !ids.includes(r._id))); showToast(`${ids.length} row${ids.length > 1 ? 's' : ''} deleted`); }
+    catch { showToast('Failed to delete rows', 'error'); }
+  };
+
+  const handleBulkCopy = async (selectedRows) => {
+    try {
+      for (const row of selectedRows) await createResource({ resourceName: row.resourceName, columns: { ...row.columns }, rate: row.rate, projectName, version });
+      const { data } = await getAllResources(projectName, version); setRows(data);
+      showToast(`${selectedRows.length} row${selectedRows.length > 1 ? 's' : ''} copied`);
+    } catch { showToast('Failed to copy rows', 'error'); }
+  };
+
+  const { selectedIds, selectedCount, isAllSelected, toggleSelect, selectAll, clearSelection, bulkDelete, bulkCopy } = useBulkSelect(rows, { onDelete: handleBulkDelete, onCopy: handleBulkCopy });
+
+  const handleImport = async (importedRows) => {
+    try {
+      for (const row of importedRows) {
+        const columns = {};
+        // Map month columns 1-12 from imported row
+        for (let i = 1; i <= 12; i++) {
+          const val = row[String(i)];
+          if (val !== undefined && val !== null && val !== '') {
+            columns[String(i)] = String(val);
+          }
+        }
+        await createResource({ resourceName: row['Resource Name'] || '', columns, rate: row['Rate'] || '', projectName, version });
+      }
+      const { data } = await getAllResources(projectName, version); setRows(data);
+      showToast(`${importedRows.length} row${importedRows.length > 1 ? 's' : ''} imported`);
+    } catch (err) { console.error(err); showToast('Import failed', 'error'); }
+  };
+
+  const { triggerImport, importing, importInputProps } = useImport({ onImport: handleImport });
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const { data } = await getAllResources(projectName, version);
       setRows(data);
-      // Fetch features to calculate total hours
       if (projectName && version) {
         try {
           const featuresRes = await axios.get(FEATURES_API, { params: { projectName, version } });
           const features = featuresRes.data;
-          const total = features.reduce((sum, f) => {
-            const hrs = parseFloat(f.effortsHours);
-            return sum + (isNaN(hrs) ? 0 : hrs);
-          }, 0);
-          setHoursValue(total > 0 ? String(total) : "");
-        } catch {
-          // Features fetch failed silently
-        }
+          const total = features.reduce((sum, f) => { const hrs = parseFloat(f.effortsHours); return sum + (isNaN(hrs) ? 0 : hrs); }, 0);
+          setHoursValue(total > 0 ? String(total) : '');
+        } catch {}
       }
-    }
-    catch { setError("Failed to load data. Is the backend running?"); }
+    } catch { setError('Failed to load data. Is the backend running?'); }
     finally { setLoading(false); }
   }, [projectName, version]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
-  useEffect(() => {
-    const handler = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) setContextMenu(null);
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) setExportMenu(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  const showToast = (msg, type = "success") => { setToast({ msg, type }); setTimeout(() => setToast(null), 2500); };
-
   const handleAddRow = async () => {
-    try { const { data } = await createResource({ resourceName: "", columns: {}, projectName, version }); setRows((prev) => [...prev, data]); showToast("Row added"); }
-    catch { showToast("Failed to add row", "error"); }
+    try {
+      const { data } = await createResource({ resourceName: '', columns: {}, projectName, version });
+      setRows(prev => [...prev, data]);
+      showToast('Row added');
+    } catch { showToast('Failed to add row', 'error');
+    }
   };
 
   const handleInsertAfter = async (afterIndex) => {
-    setContextMenu(null);
-    try { await insertResource({ afterIndex, resourceName: "", columns: {}, projectName, version }); const updated = await getAllResources(projectName, version); setRows(updated.data); showToast("Row inserted"); }
-    catch { showToast("Failed to insert row", "error"); }
+    setContextAnchor(null);
+    try {
+      await insertResource({ afterIndex, resourceName: '', columns: {}, projectName, version });
+      const updated = await getAllResources(projectName, version);
+      setRows(updated.data);
+      showToast('Row inserted');
+    } catch { showToast('Failed to insert row', 'error'); }
   };
 
-  const handleInsertBefore = (rowIndex) => { setContextMenu(null); handleInsertAfter(rowIndex - 1); };
+  const handleInsertBefore = (rowIndex) => handleInsertAfter(rowIndex - 1);
 
   const handleDeleteRow = async (id) => {
-    setContextMenu(null);
-    if (!window.confirm("Delete this row?")) return;
-    try { await deleteResource(id); setRows((prev) => prev.filter((r) => r._id !== id)); showToast("Row deleted"); }
-    catch { showToast("Failed to delete row", "error"); }
+    setContextAnchor(null);
+    if (!window.confirm('Delete this row?')) return;
+    try {
+      await deleteResource(id);
+      setRows(prev => prev.filter(r => r._id !== id));
+      showToast('Row deleted');
+    } catch { showToast('Failed to delete row', 'error'); }
   };
 
   const handleCellBlur = async (id, col, value) => {
-    setSaving((prev) => ({ ...prev, [id]: true }));
+    setSaving(prev => ({ ...prev, [id]: true }));
+    const prevRow = rows.find(r => r._id === id);
+    const prevVal = col === 'resourceName' ? prevRow?.resourceName : col === 'rate' ? prevRow?.rate : prevRow?.columns?.[col] || '';
+    if (value !== prevVal) pushEdit(id, col, prevVal);
     try {
       await updateCell(id, col, value);
-      setRows((prev) => prev.map((r) => {
+      setRows(prev => prev.map(r => {
         if (r._id !== id) return r;
-        if (col === "resourceName") return { ...r, resourceName: value };
-        if (col === "rate") return { ...r, rate: value };
+        if (col === 'resourceName') return { ...r, resourceName: value };
+        if (col === 'rate') return { ...r, rate: value };
         return { ...r, columns: { ...r.columns, [col]: value } };
       }));
-    } catch { showToast("Save failed", "error"); }
-    finally { setSaving((prev) => ({ ...prev, [id]: false })); }
+    } catch { showToast('Save failed', 'error'); }
+    finally { setSaving(prev => ({ ...prev, [id]: false })); }
   };
 
-  const handleRowRightClick = (e, rowIndex) => { e.preventDefault(); setContextMenu({ x: e.clientX, y: e.clientY, rowIndex }); };
+  const handleContextMenu = (e, rowIndex) => {
+    e.preventDefault();
+    setContextIndex(rowIndex);
+    setContextAnchor(e.currentTarget);
+  };
 
   const getCellValue = (row, col) => {
-    if (!row.columns) return "";
-    if (typeof row.columns === "object" && !Array.isArray(row.columns)) return row.columns[col] ?? "";
-    return "";
-  };
-
-  const handleExport = async (format) => {
-    setExportMenu(false);
-    setExporting(true);
-    showToast("Exporting…");
-    try {
-      await exportResources(format, rows, projectName, version);
-      showToast("Export complete!");
-    } catch (err) {
-      showToast("Export failed: " + (err.message || "Unknown error"), "error");
-    }
-    finally { setExporting(false); }
+    if (!row.columns || typeof row.columns !== 'object') return '';
+    return row.columns[col] ?? '';
   };
 
   const totalHoursSum = rows.reduce((sum, r) => sum + getTotalHours(r), 0);
   const totalCostSum = rows.reduce((sum, r) => sum + getCost(r), 0);
 
-  if (loading) return (<div className="rg-loading"><div className="rg-spinner" /><span>Connecting to database…</span></div>);
-  if (error) return (<div className="rg-error"><span className="rg-error-icon">!</span><p>{error}</p><button onClick={loadData}>Retry</button></div>);
+  if (loading) return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, py: 8 }}>
+      <CircularProgress /> <Typography color="text.secondary">Connecting to database…</Typography>
+    </Box>
+  );
+  if (error) return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, py: 8 }}>
+      <Typography color="error">!</Typography><Typography color="text.secondary">{error}</Typography>
+      <Button variant="contained" onClick={loadData}>Retry</Button>
+    </Box>
+  );
 
   return (
-      <>
-        <div className="rg-summary-row">
-          <div className="rg-summary-item">
-            <label className="rg-summary-label">Total Hours (from Features)</label>
-            <input className="rg-input rg-summary-input" type="text" value={hoursValue} readOnly placeholder="—" />
-          </div>
-          <div className="rg-summary-item">
-            <label className="rg-summary-label">Total Resource Hours</label>
-            <span className="rg-summary-value">{totalHoursSum > 0 ? totalHoursSum.toFixed(1) : "—"}</span>
-          </div>
-          <div className="rg-summary-item">
-            <label className="rg-summary-label">Total Cost</label>
-            <span className="rg-summary-value rg-summary-value--cost">{totalCostSum > 0 ? `$${totalCostSum.toFixed(2)}` : "—"}</span>
-          </div>
-        </div>
-
-        <div className="rg-table-wrap" style={{ marginTop: 12 }}>
-          <table className="rg-table">
-            <thead>
-              <tr>
-                <th className="rg-th rg-th-resource" style={{ width: 170 }}><span>Resource Name</span></th>
-                {COLS.map((c) => (<th key={c} className="rg-th rg-th-col"><span>{c}</span></th>))}
-                <th className="rg-th rg-th-total"><span>Total Hrs</span></th>
-                <th className="rg-th rg-th-rate"><span>Rate</span></th>
-                <th className="rg-th rg-th-cost"><span>Cost</span></th>
-                <th className="rg-th rg-th-actions" style={{ width: 80 }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 ? (
-                <tr><td colSpan={17} className="rg-empty"><div className="rg-empty-inner"><span className="rg-empty-icon" /><p>No resources yet.</p><button className="rg-btn rg-btn-primary" onClick={handleAddRow}>Add first resource</button></div></td></tr>
-              ) : (
-                rows.map((row, rowIndex) => {
-                  const totalHrs = getTotalHours(row);
-                  const cost = getCost(row);
-                  return (
-                  <tr key={row._id} className={`rg-row ${saving[row._id] ? "rg-row--saving" : ""}`} onContextMenu={(e) => handleRowRightClick(e, rowIndex)}>
-                    <td className="rg-td rg-td-resource"><input className="rg-input rg-input-resource" type="text" defaultValue={row.resourceName || ""} placeholder="Resource name…" onBlur={(e) => handleCellBlur(row._id, "resourceName", e.target.value)} /></td>
-                    {COLS.map((col) => (<td key={col} className="rg-td"><input className="rg-input" type="text" defaultValue={getCellValue(row, col)} placeholder="—" onBlur={(e) => handleCellBlur(row._id, col, e.target.value)} /></td>))}
-                    <td className="rg-td rg-td-total"><span className={`rg-cell-total ${totalHrs > 0 ? "rg-cell-total--has" : ""}`}>{totalHrs > 0 ? totalHrs.toFixed(1) : "—"}</span></td>
-                    <td className="rg-td rg-td-rate"><input className="rg-input rg-input-rate" type="text" defaultValue={row.rate || ""} placeholder="$/hr" onBlur={(e) => handleCellBlur(row._id, "rate", e.target.value)} /></td>
-                    <td className="rg-td rg-td-cost"><span className={`rg-cell-cost ${cost > 0 ? "rg-cell-cost--has" : ""}`}>{cost > 0 ? `$${cost.toFixed(2)}` : "—"}</span></td>
-                    <td className="rg-td rg-td-actions">
-                      <div className="rg-actions">
-                        <button className="rg-icon-btn rg-icon-btn--insert" title="Insert row below" onClick={() => handleInsertAfter(rowIndex)}>+</button>
-                        <button className="rg-icon-btn rg-icon-btn--delete" title="Delete row" onClick={() => handleDeleteRow(row._id)}>X</button>
-                      </div>
-                    </td>
-                  </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {rows.length > 0 && (<div className="rg-bottom-bar"><button className="rg-add-row-btn" onClick={handleAddRow}><span>+</span> Add row</button></div>)}
-      {contextMenu && (<div className="rg-context-menu" style={{ top: contextMenu.y, left: contextMenu.x }} ref={menuRef}>
-        <button onClick={() => handleInsertBefore(contextMenu.rowIndex)}>Insert row above</button>
-        <button onClick={() => handleInsertAfter(contextMenu.rowIndex)}>Insert row below</button>
-        <div className="rg-menu-divider" />
-        <button className="rg-menu-danger" onClick={() => handleDeleteRow(rows[contextMenu.rowIndex]._id)}>Delete row</button>
-      </div>)}
-
-      {/* Export button in the App header would show it; here we render it inside the component */}
-      <div className="rg-export-dropdown" ref={exportMenuRef}>            <button className="rg-btn rg-btn-primary rg-export-trigger" onClick={() => setExportMenu((prev) => !prev)} disabled={exporting}>
-          <span className="rg-btn-icon">{exporting ? "..." : "↓"}</span> {exporting ? "Exporting…" : "Export"}
-        </button>
-        {exportMenu && (
-          <div className="rg-export-menu">
-            <button className="rg-export-option" onClick={() => handleExport("word-existing")}>
-              <span className="rg-export-icon">W</span>
-              <span className="rg-export-label">Word</span>
-              <span className="rg-export-badge">Existing</span>
-            </button>
-            <button className="rg-export-option" onClick={() => handleExport("word-new")}>
-              <span className="rg-export-icon">W</span>
-              <span className="rg-export-label">Word</span>
-              <span className="rg-export-badge">New</span>
-            </button>
-            <button className="rg-export-option" onClick={() => handleExport("excel")}>
-              <span className="rg-export-icon">E</span>
-              <span className="rg-export-label">Excel</span>
-            </button>
-            <button className="rg-export-option" onClick={() => handleExport("pdf")}>
-              <span className="rg-export-icon">P</span>
-              <span className="rg-export-label">PDF</span>
-            </button>
-          </div>
+    <>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+        <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={handleAddRow}>Add</Button>
+        <Button size="small" variant="outlined" startIcon={<FileUploadIcon />} onClick={triggerImport} disabled={importing}>{importing ? 'Importing…' : 'Import'}</Button>
+        <input {...importInputProps} />
+        <Box sx={{ flex: 1 }} />
+        <Tooltip title={`Undo (${undoCount})`}><span><IconButton size="small" onClick={undo} disabled={!canUndo}><UndoIcon fontSize="small" /></IconButton></span></Tooltip>
+        <Tooltip title="Redo"><span><IconButton size="small" onClick={redo} disabled={!canRedo}><RedoIcon fontSize="small" /></IconButton></span></Tooltip>
+        {selectedCount > 0 && (
+          <>
+            <Typography variant="caption" color="primary" sx={{ fontWeight: 600 }}>{selectedCount} selected</Typography>
+            <IconButton size="small" color="error" onClick={bulkDelete}><DeleteIcon fontSize="small" /></IconButton>
+            <IconButton size="small" onClick={bulkCopy}><CopyIcon fontSize="small" /></IconButton>
+            <Button size="small" onClick={clearSelection}>Clear</Button>
+          </>
         )}
-      </div>
+      </Box>
 
-      {toast && <div className={`rg-toast rg-toast--${toast.type}`}>{toast.msg}</div>}
+      <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mb: 2 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, bgcolor: 'rgba(120,100,255,0.06)', border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5, minWidth: 160 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, letterSpacing: '0.08em' }}>Total Hours (from Features)</Typography>
+          <TextField size="small" value={hoursValue} slotProps={{ input: { readOnly: true } }} placeholder="—" sx={{ '& .MuiOutlinedInput-root': { fontSize: '0.875rem', fontWeight: 600 } }} />
+        </Box>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, bgcolor: 'rgba(120,100,255,0.06)', border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5, minWidth: 160 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, letterSpacing: '0.08em' }}>Total Resource Hours</Typography>
+          <Typography variant="h5">{totalHoursSum > 0 ? totalHoursSum.toFixed(1) : '—'}</Typography>
+        </Box>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, bgcolor: 'rgba(120,100,255,0.06)', border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5, minWidth: 160 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, letterSpacing: '0.08em' }}>Total Cost</Typography>
+          <Typography variant="h5" sx={{ background: 'linear-gradient(135deg, #7c73ff 0%, #a060ff 50%, #c070ff 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>{totalCostSum > 0 ? `$${totalCostSum.toFixed(2)}` : '—'}</Typography>
+        </Box>
+      </Box>
+
+      <TableContainer component={Paper} sx={{ borderRadius: 2, border: 1, borderColor: 'divider', bgcolor: 'rgba(120,100,255,0.06)' }}>
+        <Table sx={{ minWidth: 1200, tableLayout: 'fixed' }}>
+          <TableHead><TableRow>
+            <TableCell align="center" sx={{ width: 36 }}><Checkbox size="small" checked={isAllSelected} indeterminate={selectedCount > 0 && !isAllSelected} onChange={selectAll} /></TableCell>
+            <TableCell sx={{ width: 170 }}>Resource Name</TableCell>
+            {COLS.map(c => <TableCell key={c} align="center" sx={{ width: 72 }}>{c}</TableCell>)}
+            <TableCell align="center" sx={{ width: 80, color: 'primary.main' }}>Total Hrs</TableCell>
+            <TableCell align="center" sx={{ width: 80 }}>Rate</TableCell>
+            <TableCell align="center" sx={{ width: 100, color: 'primary.main' }}>Cost</TableCell>
+            <TableCell align="center" sx={{ width: 80 }}>Actions</TableCell>
+          </TableRow></TableHead>
+          <TableBody>
+            {rows.length === 0 ? (
+              <TableRow><TableCell colSpan={18} align="center" sx={{ py: 8 }}><Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}><Typography color="text.secondary">No resources yet.</Typography><Button variant="contained" color="primary" onClick={handleAddRow}>Add first resource</Button></Box></TableCell></TableRow>
+            ) : (
+              rows.map((row, rowIndex) => {
+                const totalHrs = getTotalHours(row);
+                const cost = getCost(row);
+                return (
+                  <TableRow key={row._id} hover {...getDragHandlers(row._id)} sx={{ opacity: saving[row._id] ? 0.4 : 1 }} onContextMenu={(e) => handleContextMenu(e, rowIndex)}>
+                    <TableCell align="center"><Checkbox size="small" checked={selectedIds.has(row._id)} onChange={() => toggleSelect(row._id)} onClick={(e) => e.stopPropagation()} /></TableCell>
+                    <TableCell sx={{ bgcolor: 'rgba(120,100,255,0.04)' }}>
+                      <TextField size="small" variant="outlined" defaultValue={row.resourceName || ''} placeholder="Resource name…" onBlur={(e) => handleCellBlur(row._id, 'resourceName', e.target.value)} fullWidth />
+                    </TableCell>
+                    {COLS.map(col => (
+                      <TableCell key={col} sx={{ p: '4px 4px' }}>
+                        <TextField size="small" variant="outlined" defaultValue={getCellValue(row, col)} placeholder="—" onBlur={(e) => handleCellBlur(row._id, col, e.target.value)} sx={{ '& .MuiOutlinedInput-root': { fontSize: '0.75rem', textAlign: 'center' } }} />
+                      </TableCell>
+                    ))}
+                    <TableCell align="center"><Typography variant="body2" sx={{ fontFamily: 'monospace', color: totalHrs > 0 ? 'primary.main' : 'text.disabled', fontWeight: totalHrs > 0 ? 700 : 400 }}>{totalHrs > 0 ? totalHrs.toFixed(1) : '—'}</Typography></TableCell>
+                    <TableCell align="center"><TextField size="small" variant="outlined" defaultValue={row.rate || ''} placeholder="$/hr" onBlur={(e) => handleCellBlur(row._id, 'rate', e.target.value)} sx={{ '& .MuiOutlinedInput-root': { fontSize: '0.75rem', textAlign: 'center' } }} /></TableCell>
+                    <TableCell align="center"><Typography variant="body2" sx={{ fontFamily: 'monospace', color: cost > 0 ? 'primary.main' : 'text.disabled', fontWeight: cost > 0 ? 700 : 400 }}>{cost > 0 ? `$${cost.toFixed(2)}` : '—'}</Typography></TableCell>
+                    <TableCell align="center"><Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
+                      <Tooltip title="Insert row below"><IconButton size="small" onClick={() => handleInsertAfter(rowIndex)}><AddIcon fontSize="small" /></IconButton></Tooltip>
+                      <Tooltip title="Delete row"><IconButton size="small" color="error" onClick={() => handleDeleteRow(row._id)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
+                    </Box></TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+
+      {rows.length > 0 && (<Box sx={{ mt: 2 }}><Button startIcon={<AddIcon />} variant="outlined" color="primary" onClick={handleAddRow} sx={{ borderStyle: 'dashed' }}>Add row</Button></Box>)}
+      <Menu anchorEl={contextAnchor} open={Boolean(contextAnchor)} onClose={() => setContextAnchor(null)}>
+        <MenuItem onClick={() => handleInsertBefore(contextIndex)}>Insert row above</MenuItem>
+        <MenuItem onClick={() => handleInsertAfter(contextIndex)}>Insert row below</MenuItem>
+        <Divider /><MenuItem onClick={() => handleDeleteRow(rows[contextIndex]?._id)} sx={{ color: 'error.main' }}>Delete row</MenuItem>
+      </Menu>
+      <Snackbar open={toast.open} autoHideDuration={2500} onClose={() => setToast(prev => ({ ...prev, open: false }))} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}><Alert severity={toast.severity} variant="filled" sx={{ fontWeight: 600 }}>{toast.msg}</Alert></Snackbar>
     </>
   );
 }

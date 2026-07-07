@@ -20,7 +20,7 @@ function Install-Step {
     Write-Host "  Directory: $dir"
     Set-Location $dir
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
-    npm install
+    npm install --legacy-peer-deps
     if ($LASTEXITCODE -ne 0) {
         Write-Host "  [ERROR] npm install failed for $name!" -ForegroundColor Red
         pause

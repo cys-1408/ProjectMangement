@@ -1,256 +1,130 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Box, TextField, Typography, Button, IconButton, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Snackbar, Alert, Menu, MenuItem, Divider, Tooltip, CircularProgress, Checkbox } from '@mui/material';
+import { Add as AddIcon, Delete as DeleteIcon, FileUpload as FileUploadIcon, Undo as UndoIcon, Redo as RedoIcon, ContentCopy as CopyIcon } from '@mui/icons-material';
 import outOfScopeApi from '../services/outOfScopeApi';
+import { useHistory } from '../../../../shared-config/hooks/useHistory';
+import { useDragDrop } from '../../../../shared-config/hooks/useDragDrop';
+import { useBulkSelect } from '../../../../shared-config/hooks/useBulkSelect';
+import { useImport } from '../../../../shared-config/hooks/useImport';
 
 export default function OutOfScopePage({ projectName, version }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState({});
   const [error, setError] = useState(null);
-  const [contextMenu, setContextMenu] = useState(null);
-  const [toast, setToast] = useState(null);
-  const menuRef = useRef(null);
+  const [contextAnchor, setContextAnchor] = useState(null);
+  const [contextIndex, setContextIndex] = useState(null);
+  const [toast, setToast] = useState({ open: false, msg: '', severity: 'success' });
+  const showToast = (msg, severity = 'success') => setToast({ open: true, msg, severity });
 
-  const showToast = useCallback((msg, type = 'success') => {
-    setToast({ msg, type });
-    setTimeout(() => setToast(null), 2500);
-  }, []);
+  const { pushEdit, undo, redo, canUndo, canRedo, undoCount } = useHistory(rows, setRows);
+  const { getDragHandlers } = useDragDrop(rows, (newRows) => { setRows(newRows); });
+
+  const handleBulkDelete = async (ids) => {
+    try { for (const id of ids) await outOfScopeApi.remove(id); setRows(prev => prev.filter(r => !ids.includes(r._id))); showToast(`${ids.length} row${ids.length > 1 ? 's' : ''} deleted`); }
+    catch { showToast('Failed to delete rows', 'error'); }
+  };
+
+  const handleBulkCopy = async (selectedRows) => {
+    try { for (const row of selectedRows) await outOfScopeApi.create(row.text, projectName, version); const data = await outOfScopeApi.getAll(projectName, version); setRows(data); showToast(`${selectedRows.length} row${selectedRows.length > 1 ? 's' : ''} copied`); }
+    catch { showToast('Failed to copy rows', 'error'); }
+  };
+
+  const { selectedIds, selectedCount, isAllSelected, toggleSelect, selectAll, clearSelection, bulkDelete, bulkCopy } = useBulkSelect(rows, { onDelete: handleBulkDelete, onCopy: handleBulkCopy });
+
+  const handleImport = async (importedRows) => {
+    try { for (const row of importedRows) await outOfScopeApi.create(row['Out of Scope'] || row.text || '', projectName, version); const data = await outOfScopeApi.getAll(projectName, version); setRows(data); showToast(`${importedRows.length} row${importedRows.length > 1 ? 's' : ''} imported`); }
+    catch { showToast('Import failed', 'error'); }
+  };
+
+  const { triggerImport, importing, importInputProps } = useImport({ onImport: handleImport });
 
   const fetchRows = useCallback(async () => {
-    try {
-      setLoading(true);
-      const data = await outOfScopeApi.getAll(projectName, version);
-      setRows(data);
-      setError(null);
-    } catch {
-      setError('Failed to load grid data. Is the backend running?');
-    } finally {
-      setLoading(false);
-    }
+    try { setLoading(true); const data = await outOfScopeApi.getAll(projectName, version); setRows(data); setError(null); }
+    catch { setError('Failed to load grid data. Is the backend running?'); }
+    finally { setLoading(false); }
   }, [projectName, version]);
 
-  useEffect(() => {
-    fetchRows();
-  }, [fetchRows]);
-
-  useEffect(() => {
-    const handler = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target))
-        setContextMenu(null);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
+  useEffect(() => { fetchRows(); }, [fetchRows]);
 
   const handleAddRow = async () => {
-    try {
-      const newRow = await outOfScopeApi.create('New item', projectName, version);
-      setRows(prev => [...prev, newRow]);
-      showToast('Row added');
-    } catch {
-      showToast('Failed to add row', 'error');
-    }
+    try { const newRow = await outOfScopeApi.create('New item', projectName, version); setRows(prev => [...prev, newRow]); showToast('Row added'); }
+    catch { showToast('Failed to add row', 'error'); }
   };
-
   const handleInsertAfter = async (afterIndex) => {
-    setContextMenu(null);
-    try {
-      await outOfScopeApi.create('New item', projectName, version);
-      const data = await outOfScopeApi.getAll(projectName, version);
-      setRows(data);
-      showToast('Row inserted');
-    } catch {
-      showToast('Failed to insert row', 'error');
-    }
+    setContextAnchor(null);
+    try { await outOfScopeApi.create('New item', projectName, version); const data = await outOfScopeApi.getAll(projectName, version); setRows(data); showToast('Row inserted'); }
+    catch { showToast('Failed to insert row', 'error'); }
   };
-
   const handleInsertBefore = (rowIndex) => handleInsertAfter(rowIndex - 1);
-
   const handleUpdateRow = async (id, field, value) => {
     setSaving(prev => ({ ...prev, [id]: true }));
-    try {
-      await outOfScopeApi.update(id, value);
-      setRows(prev => prev.map(row =>
-        row._id === id ? { ...row, [field]: value } : row
-      ));
-    } catch {
-      showToast('Save failed', 'error');
-      fetchRows();
-    } finally {
-      setSaving(prev => ({ ...prev, [id]: false }));
-    }
+    pushEdit(id, field, rows.find(r => r._id === id)?.[field] ?? '');
+    try { await outOfScopeApi.update(id, value); setRows(prev => prev.map(row => row._id === id ? { ...row, [field]: value } : row)); }
+    catch { showToast('Save failed', 'error'); fetchRows(); }
+    finally { setSaving(prev => ({ ...prev, [id]: false })); }
   };
-
   const handleDeleteRow = async (id) => {
-    setContextMenu(null);
-    if (!window.confirm('Delete this row?')) return;
-    try {
-      await outOfScopeApi.remove(id);
-      setRows(prev => prev.filter(row => row._id !== id));
-      showToast('Row deleted');
-    } catch {
-      showToast('Failed to delete row', 'error');
-    }
+    setContextAnchor(null); if (!window.confirm('Delete this row?')) return;
+    try { await outOfScopeApi.remove(id); setRows(prev => prev.filter(row => row._id !== id)); showToast('Row deleted'); }
+    catch { showToast('Failed to delete row', 'error'); }
   };
+  const handleContextMenu = (e, rowIndex) => { e.preventDefault(); setContextIndex(rowIndex); setContextAnchor(e.currentTarget); };
 
-  const handleRowRightClick = (e, rowIndex) => {
-    e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY, rowIndex });
-  };
-
-  if (loading) {
-    return (
-      <div className="rg-loading">
-        <div className="rg-spinner" />
-        <span>Connecting to database…</span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rg-error">
-        <span className="rg-error-icon">!</span>
-        <p>{error}</p>
-        <button onClick={fetchRows}>Retry</button>
-      </div>
-    );
-  }
+  if (loading) return <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, py: 8 }}><CircularProgress /><Typography color="text.secondary">Connecting to database…</Typography></Box>;
+  if (error) return <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, py: 8 }}><Box sx={{ width: 52, height: 52, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '50%', bgcolor: 'error.main', color: '#fff' }}>!</Box><Typography color="text.secondary">{error}</Typography><Button variant="contained" onClick={fetchRows}>Retry</Button></Box>;
 
   return (
     <>
-      <div className="rg-table-wrap">
-        <table className="rg-table">
-          <thead>
-            <tr>
-              <th className="rg-th" style={{ width: 44, textAlign: 'center' }}>#</th>
-              <th className="rg-th">Out of Scope</th>
-              <th className="rg-th rg-th-actions">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={3} className="rg-empty">
-                  <div className="rg-empty-inner">
-                    <span className="rg-empty-icon" />
-                    <p>No items found.</p>
-                    <button className="rg-btn rg-btn-primary" onClick={handleAddRow}>
-                      Add first item
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              rows.map((row, index) => (
-                <tr
-                  key={row._id}
-                  className={`rg-row ${saving[row._id] ? 'rg-row--saving' : ''}`}
-                  onContextMenu={(e) => handleRowRightClick(e, index)}
-                >
-                  <td className="rg-td rg-row-num">{index + 1}</td>
-                  <td className="rg-td">
-                    <GridCell
-                      value={row.text || ''}
-                      rowId={row._id}
-                      field="text"
-                      onUpdate={handleUpdateRow}
-                    />
-                  </td>
-                  <td className="rg-td rg-td-actions">
-                    <div className="rg-actions">
-                      <button
-                        className="rg-icon-btn rg-icon-btn--insert"
-                        title="Insert row below"
-                        onClick={() => handleInsertAfter(index)}
-                      >
-                        +
-                      </button>
-                      <button
-                        className="rg-icon-btn rg-icon-btn--delete"
-                        title="Delete row"
-                        onClick={() => handleDeleteRow(row._id)}
-                      >
-                        X
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {rows.length > 0 && (
-        <div className="rg-bottom-bar">
-          <button className="rg-add-row-btn" onClick={handleAddRow}>
-            <span>+</span> Add item
-          </button>
-        </div>
-      )}
-
-      {contextMenu && (
-        <div
-          className="rg-context-menu"
-          style={{ top: contextMenu.y, left: contextMenu.x }}
-          ref={menuRef}
-        >
-          <button onClick={() => handleInsertBefore(contextMenu.rowIndex)}>
-            Insert row above
-          </button>
-          <button onClick={() => handleInsertAfter(contextMenu.rowIndex)}>
-            Insert row below
-          </button>
-          <div className="rg-menu-divider" />
-          <button
-            className="rg-menu-danger"
-            onClick={() => handleDeleteRow(rows[contextMenu.rowIndex]._id)}
-          >
-            Delete row
-          </button>
-        </div>
-      )}
-
-      {toast && (
-        <div className={`rg-toast rg-toast--${toast.type}`}>{toast.msg}</div>
-      )}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+        <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={handleAddRow}>Add</Button>
+        <Button size="small" variant="outlined" startIcon={<FileUploadIcon />} onClick={triggerImport} disabled={importing}>{importing ? 'Importing…' : 'Import'}</Button>
+        <input {...importInputProps} />
+        <Box sx={{ flex: 1 }} />
+        <Tooltip title={`Undo (${undoCount})`}><span><IconButton size="small" onClick={undo} disabled={!canUndo}><UndoIcon fontSize="small" /></IconButton></span></Tooltip>
+        <Tooltip title="Redo"><span><IconButton size="small" onClick={redo} disabled={!canRedo}><RedoIcon fontSize="small" /></IconButton></span></Tooltip>
+        {selectedCount > 0 && (
+          <><Typography variant="caption" color="primary" sx={{ fontWeight: 600 }}>{selectedCount} selected</Typography>
+          <IconButton size="small" color="error" onClick={bulkDelete}><DeleteIcon fontSize="small" /></IconButton>
+          <IconButton size="small" onClick={bulkCopy}><CopyIcon fontSize="small" /></IconButton>
+          <Button size="small" onClick={clearSelection}>Clear</Button></>
+        )}
+      </Box>
+      <TableContainer component={Paper} sx={{ borderRadius: 2, border: 1, borderColor: 'divider', bgcolor: 'rgba(120,100,255,0.06)' }}>
+        <Table><TableHead><TableRow>
+          <TableCell align="center" sx={{ width: 36 }}><Checkbox size="small" checked={isAllSelected} indeterminate={selectedCount > 0 && !isAllSelected} onChange={selectAll} /></TableCell>
+          <TableCell>Out of Scope</TableCell>
+          <TableCell align="center" sx={{ width: 80 }}>Actions</TableCell>
+        </TableRow></TableHead>
+          <TableBody>
+            {rows.length === 0 ? (<TableRow><TableCell colSpan={3} align="center" sx={{ py: 8 }}><Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}><Typography color="text.secondary">No items found.</Typography><Button variant="contained" color="primary" onClick={handleAddRow}>Add first item</Button></Box></TableCell></TableRow>
+            ) : (rows.map((row, index) => (
+              <TableRow key={row._id} hover {...getDragHandlers(row._id)} sx={{ opacity: saving[row._id] ? 0.4 : 1 }} onContextMenu={(e) => handleContextMenu(e, index)}>
+                <TableCell align="center"><Checkbox size="small" checked={selectedIds.has(row._id)} onChange={() => toggleSelect(row._id)} onClick={(e) => e.stopPropagation()} /></TableCell>
+                <TableCell><GridCell value={row.text || ''} rowId={row._id} field="text" onUpdate={handleUpdateRow} /></TableCell>
+                <TableCell align="center"><Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
+                  <Tooltip title="Insert"><IconButton size="small" onClick={() => handleInsertAfter(index)}><AddIcon fontSize="small" /></IconButton></Tooltip>
+                  <Tooltip title="Delete"><IconButton size="small" color="error" onClick={() => handleDeleteRow(row._id)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
+                </Box></TableCell>
+              </TableRow>
+            )))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      {rows.length > 0 && <Box sx={{ mt: 2 }}><Button startIcon={<AddIcon />} variant="outlined" color="primary" onClick={handleAddRow} sx={{ borderStyle: 'dashed' }}>Add item</Button></Box>}
+      <Menu anchorEl={contextAnchor} open={Boolean(contextAnchor)} onClose={() => setContextAnchor(null)}>
+        <MenuItem onClick={() => handleInsertBefore(contextIndex)}>Insert row above</MenuItem>
+        <MenuItem onClick={() => handleInsertAfter(contextIndex)}>Insert row below</MenuItem>
+        <Divider /><MenuItem onClick={() => handleDeleteRow(rows[contextIndex]?._id)} sx={{ color: 'error.main' }}>Delete row</MenuItem>
+      </Menu>
+      <Snackbar open={toast.open} autoHideDuration={2500} onClose={() => setToast(prev => ({ ...prev, open: false }))} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}><Alert severity={toast.severity} variant="filled" sx={{ fontWeight: 600 }}>{toast.msg}</Alert></Snackbar>
     </>
   );
 }
-
 function GridCell({ value, field, rowId, onUpdate }) {
   const [localValue, setLocalValue] = useState(value);
-
-  useEffect(() => {
-    setLocalValue(value);
-  }, [value]);
-
-  const handleBlur = () => {
-    if (localValue !== value) {
-      onUpdate(rowId, field, localValue);
-    }
-  };
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      e.target.blur();
-    }
-    if (e.key === 'Escape') {
-      setLocalValue(value);
-      e.target.blur();
-    }
-  };
-
-  return (
-    <input
-      className="rg-input"
-      type="text"
-      value={localValue}
-      onChange={(e) => setLocalValue(e.target.value)}
-      onBlur={handleBlur}
-      onKeyDown={handleKeyDown}
-      placeholder="—"
-    />
-  );
+  useEffect(() => { setLocalValue(value); }, [value]);
+  const handleBlur = () => { if (localValue !== value) onUpdate(rowId, field, localValue); };
+  const handleKeyDown = (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } if (e.key === 'Escape') { setLocalValue(value); e.target.blur(); } };
+  return <TextField size="small" variant="outlined" value={localValue} onChange={(e) => setLocalValue(e.target.value)} onBlur={handleBlur} onKeyDown={handleKeyDown} placeholder="—" fullWidth />;
 }

@@ -391,6 +391,126 @@ async function copyMongoGridData(projectName, oldVersion, newVersion) {
   } catch (e) {
     console.error("Error copying Resource Grid data:", e.message);
   }
+
+  // Copy Features Grid data
+  try {
+    const featuresConn = mongoose.createConnection("mongodb://localhost:27017/features_grid_db");
+    await new Promise(resolve => featuresConn.once('open', resolve));
+    const featuresCollection = featuresConn.collection("features");
+    
+    const featureDocs = await featuresCollection.find({ projectName, version: oldVersion }).toArray();
+    if (featureDocs.length > 0) {
+      const newFeatureDocs = featureDocs.map(doc => {
+        const { _id, ...rest } = doc;
+        return {
+          ...rest,
+          version: newVersion,
+          createdAt: new Date(),
+          updatedAt: new Date()
+        };
+      });
+      await featuresCollection.insertMany(newFeatureDocs);
+    }
+    await featuresConn.close();
+  } catch (e) {
+    console.error("Error copying Features Grid data:", e.message);
+  }
+
+  // Copy Milestone Grid data
+  try {
+    const milestoneConn = mongoose.createConnection("mongodb://localhost:27017/milestone_grid_db");
+    await new Promise(resolve => milestoneConn.once('open', resolve));
+    const milestonesCollection = milestoneConn.collection("milestones");
+    
+    const milestoneDocs = await milestonesCollection.find({ projectName, version: oldVersion }).toArray();
+    if (milestoneDocs.length > 0) {
+      const newMilestoneDocs = milestoneDocs.map(doc => {
+        const { _id, ...rest } = doc;
+        return {
+          ...rest,
+          version: newVersion,
+          createdAt: new Date(),
+          updatedAt: new Date()
+        };
+      });
+      await milestonesCollection.insertMany(newMilestoneDocs);
+    }
+    await milestoneConn.close();
+  } catch (e) {
+    console.error("Error copying Milestone Grid data:", e.message);
+  }
+
+  // Copy Out of Scope Grid data
+  try {
+    const outOfScopeConn = mongoose.createConnection("mongodb://localhost:27017/out_of_scope_grid_db");
+    await new Promise(resolve => outOfScopeConn.once('open', resolve));
+    const outOfScopeCollection = outOfScopeConn.collection("outofscopes");
+    
+    const outOfScopeDocs = await outOfScopeCollection.find({ projectName, version: oldVersion }).toArray();
+    if (outOfScopeDocs.length > 0) {
+      const newOutOfScopeDocs = outOfScopeDocs.map(doc => {
+        const { _id, ...rest } = doc;
+        return {
+          ...rest,
+          version: newVersion,
+          createdAt: new Date(),
+          updatedAt: new Date()
+        };
+      });
+      await outOfScopeCollection.insertMany(newOutOfScopeDocs);
+    }
+    await outOfScopeConn.close();
+  } catch (e) {
+    console.error("Error copying Out of Scope data:", e.message);
+  }
+
+  // Copy Streams Grid data
+  try {
+    const streamsConn = mongoose.createConnection("mongodb://localhost:27017/streams_grid_db");
+    await new Promise(resolve => streamsConn.once('open', resolve));
+    const streamsCollection = streamsConn.collection("streams");
+    
+    const streamDocs = await streamsCollection.find({ projectName, version: oldVersion }).toArray();
+    if (streamDocs.length > 0) {
+      const newStreamDocs = streamDocs.map(doc => {
+        const { _id, ...rest } = doc;
+        return {
+          ...rest,
+          version: newVersion,
+          createdAt: new Date(),
+          updatedAt: new Date()
+        };
+      });
+      await streamsCollection.insertMany(newStreamDocs);
+    }
+    await streamsConn.close();
+  } catch (e) {
+    console.error("Error copying Streams Grid data:", e.message);
+  }
+
+  // Copy Project Schedule data
+  try {
+    const scheduleConn = mongoose.createConnection("mongodb://localhost:27017/project_schedule_grid_db");
+    await new Promise(resolve => scheduleConn.once('open', resolve));
+    const scheduleCollection = scheduleConn.collection("scheduleitems");
+    
+    const scheduleDocs = await scheduleCollection.find({ projectName, version: oldVersion }).toArray();
+    if (scheduleDocs.length > 0) {
+      const newScheduleDocs = scheduleDocs.map(doc => {
+        const { _id, ...rest } = doc;
+        return {
+          ...rest,
+          version: newVersion,
+          createdAt: new Date(),
+          updatedAt: new Date()
+        };
+      });
+      await scheduleCollection.insertMany(newScheduleDocs);
+    }
+    await scheduleConn.close();
+  } catch (e) {
+    console.error("Error copying Project Schedule data:", e.message);
+  }
 }
 
 function copyJsonGridData(projectName, oldVersion, newVersion) {

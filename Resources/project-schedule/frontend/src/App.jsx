@@ -1,109 +1,56 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
+import { Box, Typography, Button, IconButton, Snackbar, Alert, Zoom, Menu, MenuItem, ThemeProvider, CssBaseline, createTheme } from '@mui/material';
+import { DarkMode as DarkModeIcon, LightMode as LightModeIcon, Download as DownloadIcon } from '@mui/icons-material';
 import ProjectSchedulePage from './pages/ProjectSchedulePage';
 import { exportToWord, exportToExcel, exportToPDF } from './services/exportService';
-import './App.css';
 
-const getInitialTheme = () => {
-  try { return localStorage.getItem('rg-theme') || 'dark'; } catch { return 'dark'; }
+const baseTheme = {
+  typography: { fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", h5: { fontWeight: 700 }, overline: { fontSize: '0.625rem', fontWeight: 700, letterSpacing: '0.12em' } },
+  shape: { borderRadius: 8 },
+  components: { MuiButton: { styleOverrides: { root: { textTransform: 'none', fontWeight: 600, boxShadow: 'none' } } }, MuiTableCell: { styleOverrides: { root: { padding: '6px 12px', borderBottom: '1px solid' } } }, MuiTableHead: { styleOverrides: { root: { '& .MuiTableCell-head': { fontSize: '0.625rem', fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase' } } } }, MuiTextField: { styleOverrides: { root: { '& .MuiOutlinedInput-root': { fontSize: '0.8125rem' } } } }, MuiCssBaseline: { styleOverrides: { body: { fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", minHeight: '100vh' }, '::-webkit-scrollbar': { width: 8, height: 8 }, '::-webkit-scrollbar-thumb': { background: 'rgba(170, 150, 255, 0.10)', borderRadius: 4 } } } },
 };
+
+const darkTheme = createTheme({ palette: { mode: 'dark', primary: { main: '#7c73ff' }, secondary: { main: '#b8a5ff' }, background: { default: '#08080f', paper: 'rgba(120, 100, 255, 0.06)' }, divider: 'rgba(255,255,255,0.05)', text: { primary: '#fff', secondary: 'rgba(200,195,240,0.60)' }, error: { main: '#ff4760' }, success: { main: '#34d399' } }, ...baseTheme });
+const lightTheme = createTheme({ palette: { mode: 'light', primary: { main: '#5b5aff' }, secondary: { main: '#5b5aff' }, background: { default: '#f5f5f7', paper: 'rgba(255,255,255,0.85)' }, divider: 'rgba(0,0,0,0.08)', text: { primary: '#1d1d1f', secondary: 'rgba(0,0,0,0.50)' }, error: { main: '#dc3545' }, success: { main: '#10b981' } }, ...baseTheme });
 
 function App() {
   const params = new URLSearchParams(window.location.search);
   const projectName = params.get('projectName') || null;
   const version = params.get('version') || null;
-  const [theme, setTheme] = useState(getInitialTheme);
-  const [exportMenuPosition, setExportMenuPosition] = useState(null);
-  const [toast, setToast] = useState(null);
-  const exportMenuRef = useRef(null);
-
-  const showToast = (msg, type = 'success') => { setToast({ msg, type }); setTimeout(() => setToast(null), 2500); };
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    try { localStorage.setItem('rg-theme', theme); } catch {}
-  }, [theme]);
-
-  useEffect(() => {
-    const handler = (e) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) setExportMenuPosition(null);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
-
-  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+  const [themeType, setThemeType] = useState(() => { try { return localStorage.getItem('rg-theme') || 'dark'; } catch { return 'dark'; } });
+  const [exportAnchor, setExportAnchor] = useState(null);
+  const [toast, setToast] = useState({ open: false, msg: '', severity: 'success' });
+  const showToast = (msg, severity = 'success') => setToast({ open: true, msg, severity });
+  React.useEffect(() => { document.documentElement.setAttribute('data-theme', themeType); try { localStorage.setItem('rg-theme', themeType); } catch {} }, [themeType]);
 
   return (
-    <div className="rg-page">
-      <header className="rg-header">
-        <div className="rg-header-inner">
-          <div className="rg-title-block">
-            <span className="rg-eyebrow">PROJECT SCHEDULE GRID</span>
-            <h1 className="rg-title">Project Schedule Grid</h1>
-            {projectName && <p className="rg-subtitle">{projectName} · {version || 'Unnamed'}</p>}
-          </div>
-          <div className="rg-header-actions">
-            {(projectName || true) && (
-              <button className="rg-btn rg-export-trigger-btn" onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                setExportMenuPosition(exportMenuPosition ? null : {
-                  x: rect.left,
-                  y: rect.bottom + 4,
-                  projectName,
-                  versionName: version,
-                });
-              }}>
-                <span className="rg-btn-icon">↓</span> Export
-              </button>
-            )}
-            <button className="rg-theme-toggle" onClick={toggleTheme} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
-              {theme === 'dark' ? 'Light' : 'Dark'}
-            </button>
-          </div>
-        </div>
-      </header>
-      <main className="rg-main">
-        <ProjectSchedulePage projectName={projectName} version={version} />
-        {projectName && (
-          <div style={{ marginTop: 20, textAlign: 'center' }}>
-            <a
-              href="http://localhost:3080/dashboard"
-              className="rg-btn rg-btn-primary"
-              style={{ textDecoration: 'none', display: 'inline-flex' }}
-            >
-              ← Go to Dashboard
-            </a>
-          </div>
-        )}
-      </main>
-      {exportMenuPosition && (
-        <div className="rg-export-dropdown-fixed" ref={exportMenuRef} style={{ top: exportMenuPosition.y, left: exportMenuPosition.x }}>
-          <button className="rg-export-option" onClick={async () => {
-            const { projectName: pn, versionName: vn } = exportMenuPosition;
-            setExportMenuPosition(null); showToast('Exporting…');
-            try { await exportToWord(pn, vn); showToast('Export complete!'); } catch { showToast('Export failed', 'error'); }
-          }}>
-            <span className="rg-export-icon">W</span> Word
-          </button>
-          <button className="rg-export-option" onClick={async () => {
-            const { projectName: pn, versionName: vn } = exportMenuPosition;
-            setExportMenuPosition(null); showToast('Exporting…');
-            try { await exportToExcel(pn, vn); showToast('Export complete!'); } catch { showToast('Export failed', 'error'); }
-          }}>
-            <span className="rg-export-icon">📊</span> Excel
-          </button>
-          <button className="rg-export-option" onClick={async () => {
-            const { projectName: pn, versionName: vn } = exportMenuPosition;
-            setExportMenuPosition(null); showToast('Exporting…');
-            try { await exportToPDF(pn, vn); showToast('Export complete!'); } catch { showToast('Export failed', 'error'); }
-          }}>
-            <span className="rg-export-icon">📕</span> PDF
-          </button>
-        </div>
-      )}
-      {toast && <div className={`rg-toast rg-toast--${toast.type}`}>{toast.msg}</div>}
-    </div>
+    <ThemeProvider theme={themeType === 'light' ? lightTheme : darkTheme}><CssBaseline />
+      <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', bgcolor: 'background.default' }}>
+        <Box sx={{ bgcolor: 'rgba(120,100,255,0.06)', backdropFilter: 'blur(40px)', borderBottom: 1, borderColor: 'divider', px: 3, position: 'sticky', top: 0, zIndex: 100 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 64 }}>
+            <Box sx={{ overflow: 'hidden', minWidth: 0 }}>
+              <Typography variant="h5" sx={{ background: themeType === 'light' ? 'linear-gradient(180deg, #1d1d1f, rgba(91,90,255,0.80))' : 'linear-gradient(180deg, #fff, rgba(200,195,240,0.60))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', lineHeight: 1.2 }}>Project Schedule Grid</Typography>
+              {projectName && <Typography variant="caption" color="text.secondary" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{projectName} · {version || 'Unnamed'}</Typography>}
+            </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Button size="small" variant="contained" color="primary" startIcon={<DownloadIcon />} onClick={(e) => setExportAnchor(e.currentTarget)}>Export</Button>
+              <IconButton size="small" onClick={() => setThemeType(t => t === 'dark' ? 'light' : 'dark')} sx={{ border: 1, borderColor: 'divider' }}>{themeType === 'dark' ? <LightModeIcon fontSize="small" /> : <DarkModeIcon fontSize="small" />}</IconButton>
+            </Box>
+          </Box>
+        </Box>
+        <Box sx={{ flex: 1, p: 3 }}><ProjectSchedulePage projectName={projectName} version={version} />
+          {projectName && <Box sx={{ mt: 4, textAlign: 'center' }}><Button variant="contained" color="primary" href="http://localhost:3080/dashboard">← Go to Dashboard</Button></Box>}
+        </Box>
+        <Menu anchorEl={exportAnchor} open={Boolean(exportAnchor)} onClose={() => setExportAnchor(null)}>
+          <MenuItem onClick={async () => { setExportAnchor(null); showToast('Exporting…'); try { await exportToWord(projectName, version); showToast('Export complete!'); } catch { showToast('Export failed', 'error'); } }}>📄 Word</MenuItem>
+          <MenuItem onClick={async () => { setExportAnchor(null); showToast('Exporting…'); try { await exportToExcel(projectName, version); showToast('Export complete!'); } catch { showToast('Export failed', 'error'); } }}>📊 Excel</MenuItem>
+          <MenuItem onClick={async () => { setExportAnchor(null); showToast('Exporting…'); try { await exportToPDF(projectName, version); showToast('Export complete!'); } catch { showToast('Export failed', 'error'); } }}>📕 PDF</MenuItem>
+        </Menu>
+        <Snackbar open={toast.open} autoHideDuration={2500} onClose={() => setToast(prev => ({ ...prev, open: false }))} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} TransitionComponent={Zoom}>
+          <Alert severity={toast.severity} variant="filled" sx={{ fontWeight: 600 }}>{toast.msg}</Alert>
+        </Snackbar>
+      </Box>
+    </ThemeProvider>
   );
 }
-
 export default App;
